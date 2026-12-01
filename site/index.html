@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Тайнопис — завантажити</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<meta name="description" content="Тайнопис: особисті записи по днях, зашифровані паролем. Для macOS, Windows і Linux.">
+<style>
+  :root {
+    --paper: #ffffff;
+    --side: #f2f5f0;
+    --ink: #1e2a30;
+    --muted: #5c6970;
+    --line: #dce3da;
+    --accent: #2f6b55;
+    --accent-soft: #e1ede6;
+    --marker: #f4da7e;
+    --serif: Georgia, 'Times New Roman', serif;
+    --sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--side); color: var(--ink); font: 16px/1.55 var(--sans); }
+  a { color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  main { max-width: 1040px; margin: 0 auto; padding: 56px 24px 72px; }
+  header { max-width: 640px; }
+  .logo { display: block; margin-bottom: 18px; border-radius: 16px; }
+  h1 { font: 500 clamp(44px, 7vw, 72px)/1 var(--serif); margin: 0 0 18px; position: relative; display: inline-block; z-index: 0; }
+  h1::before {
+    content: ""; position: absolute; left: -6px; right: -10px; bottom: 6px; height: 22px; z-index: -1;
+    background: var(--marker); border-radius: 3px 10px 4px 8px; transform: rotate(-1.2deg);
+  }
+  .lead { font-size: 19px; color: var(--muted); margin: 0 0 32px; }
+  .downloads { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
+  .dl {
+    display: inline-flex; flex-direction: column; gap: 2px; padding: 12px 18px; border-radius: 10px;
+    border: 1px solid #c9d2c7; background: var(--paper); color: var(--ink); text-decoration: none; min-width: 180px;
+  }
+  .dl strong { font-weight: 600; }
+  .dl small { color: var(--muted); }
+  .dl.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .dl.primary small { color: #d7e8de; }
+  .dl[aria-disabled="true"] { opacity: .55; pointer-events: none; }
+  .meta { color: var(--muted); font-size: 14px; margin: 0 0 40px; }
+  figure { margin: 0 0 56px; }
+  figure img { width: 100%; height: auto; border-radius: 12px; box-shadow: 0 30px 60px -24px rgb(30 42 48 / .35), 0 0 0 1px rgb(30 42 48 / .08); }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 32px 40px; }
+  h2 { font: 500 22px/1.3 var(--serif); margin: 0 0 10px; }
+  .cols p, .cols li { color: var(--muted); }
+  .cols ul { padding-left: 20px; margin: 0; }
+  footer { margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img class="logo" src="icon.svg" width="72" height="72" alt="">
+    <h1>Тайнопис</h1>
+    <p class="lead">Записуйте, як минув день: текст, маркер, емодзі й фото. Усе зберігається лише на вашому комп'ютері, зашифроване вашим паролем.</p>
+  </header>
+
+  <div class="downloads" id="downloads">
+    <a class="dl" data-os="mac-arm64" href="https://github.com/byhaskell/Tainopys/releases/latest"><strong>macOS</strong><small>Apple Silicon (M1–M4)</small></a>
+    <a class="dl" data-os="mac-x64" href="https://github.com/byhaskell/Tainopys/releases/latest"><strong>macOS</strong><small>Intel</small></a>
+    <a class="dl" data-os="win" href="https://github.com/byhaskell/Tainopys/releases/latest"><strong>Windows</strong><small>10 і 11</small></a>
+    <a class="dl" data-os="linux" href="https://github.com/byhaskell/Tainopys/releases/latest"><strong>Linux</strong><small>AppImage</small></a>
+  </div>
+  <p class="meta" id="version">Усі версії — на <a href="https://github.com/byhaskell/Tainopys/releases">сторінці релізів</a>.</p>
+
+  <figure>
+    <img src="screenshot.png" width="1800" height="1110" alt="Вікно Тайнопису: календар місяця ліворуч і запис дня з фото праворуч">
+  </figure>
+
+  <section class="cols">
+    <div>
+      <h2>Приватно</h2>
+      <p>Без акаунтів і хмари. Записи зашифровані паролем, вхід також через Touch ID. Якщо ви відійшли, Тайнопис сам блокується за кілька хвилин.</p>
+    </div>
+    <div>
+      <h2>Як у Word</h2>
+      <p>Форматування, маркер кількох кольорів, картинки. Старі записи з .docx переносяться одним кліком у налаштуваннях. Експорт у PDF і DOCX — у три колонки, як ви звикли.</p>
+    </div>
+    <div>
+      <h2>Перший запуск</h2>
+      <ul>
+        <li>macOS: запустіть Тайнопис, потім «Системні параметри» → «Приватність і безпека» → «Усе одно відкрити».</li>
+        <li>Windows: «Докладніше» → «Однаково запустити».</li>
+        <li>Linux: дозвольте файлу запуск (chmod +x) і відкрийте його.</li>
+      </ul>
+      <p>Застосунок поки не підписаний сертифікатом, тому система питає один раз.</p>
+    </div>
+  </section>
+
+  <footer>Тайнопис перевіряє оновлення на GitHub і більше нікуди не звертається. Пароль не відновлюється — збережіть його.</footer>
+</main>
+<script>
+  // Fills the buttons with direct links to the latest release; without it they lead to the releases page.
+  const pick = {
+    'mac-arm64': (n) => n.endsWith('arm64.dmg'),
+    'mac-x64': (n) => n.endsWith('x64.dmg'),
+    win: (n) => n.endsWith('setup.exe'),
+    linux: (n) => n.endsWith('.AppImage'),
+  }
+  const ua = navigator.userAgent
+  // Browsers hide whether a Mac is Intel or Apple Silicon, so neither Mac button is highlighted.
+  const mine = /Windows/.test(ua) ? 'win' : /Linux/.test(ua) && !/Android/.test(ua) ? 'linux' : null
+  if (mine) document.querySelector(`[data-os="${mine}"]`).classList.add('primary')
+
+  fetch('https://api.github.com/repos/byhaskell/Tainopys/releases/latest')
+    .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+    .then((release) => {
+      for (const link of document.querySelectorAll('[data-os]')) {
+        const asset = release.assets.find((a) => pick[link.dataset.os](a.name))
+        if (asset) link.href = asset.browser_download_url
+        else link.setAttribute('aria-disabled', 'true')
+      }
+      const date = new Date(release.published_at).toLocaleDateString('uk-UA', { day: 'numeric', month: 'long', year: 'numeric' })
+      document.getElementById('version').firstChild.nodeValue =
+        `Версія ${release.tag_name.replace(/^v/, '')}, ${date}. Усі версії — на `
+    })
+    .catch(() => {})
+</script>
+</body>
+</html>

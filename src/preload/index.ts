@@ -1,0 +1,50 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import type { DiaryApi } from '../shared/types'
+
+const call =
+  (method: string) =>
+  (...args: unknown[]) =>
+    ipcRenderer.invoke(`diary:${method}`, ...args)
+
+const api: DiaryApi = {
+  getStatus: call('getStatus'),
+  setup: call('setup'),
+  unlockWithPassword: call('unlockWithPassword'),
+  unlockWithTouchId: call('unlockWithTouchId'),
+  lock: call('lock'),
+  getProfile: call('getProfile'),
+  setProfile: call('setProfile'),
+  getSettings: call('getSettings'),
+  setSettings: call('setSettings'),
+  setTouchId: call('setTouchId'),
+  changePassword: call('changePassword'),
+  listEntryDates: call('listEntryDates'),
+  listEntryMonths: call('listEntryMonths'),
+  getEntry: call('getEntry'),
+  saveEntry: call('saveEntry'),
+  countEntries: call('countEntries'),
+  exportEntries: call('exportEntries'),
+  readImageFiles: call('readImageFiles'),
+  pickDocxFiles: call('pickDocxFiles'),
+  readDocxFile: call('readDocxFile'),
+  getUpdateState: call('getUpdateState'),
+  checkForUpdates: call('checkForUpdates'),
+  installUpdate: call('installUpdate'),
+  openDownloadPage: call('openDownloadPage'),
+  onUpdateState(cb) {
+    const listener = (_e: unknown, state: Parameters<typeof cb>[0]): void => cb(state)
+    ipcRenderer.on('diary:update-state', listener)
+    return () => ipcRenderer.removeListener('diary:update-state', listener)
+  },
+  onLockRequest(cb) {
+    const listener = (): void => cb()
+    ipcRenderer.on('diary:lock-request', listener)
+    return () => ipcRenderer.removeListener('diary:lock-request', listener)
+  },
+  getPrintJob: call('getPrintJob'),
+  printDone(error) {
+    ipcRenderer.send('diary:print-done', error)
+  },
+}
+
+contextBridge.exposeInMainWorld('diary', api)

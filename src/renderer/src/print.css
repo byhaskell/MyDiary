@@ -1,0 +1,81 @@
+@page {
+  size: A4;
+  margin: 20mm 15mm 20mm 30mm;
+}
+
+.export {
+  color: #222;
+  background: #fff;
+}
+
+.export .cover {
+  height: 250mm;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  font-family: var(--serif);
+}
+
+.export .cover .kicker {
+  color: #777;
+  font-size: 12pt;
+}
+
+.export .cover h1 {
+  font: 500 36pt / 1.1 var(--serif);
+  margin: 6pt 0 0;
+}
+
+.export .cover .rule {
+  width: 60px;
+  height: 3px;
+  background: var(--accent);
+  margin: 18pt 0;
+}
+
+.export .cover .period {
+  font-size: 14pt;
+  margin-bottom: 4pt;
+}
+
+.export .export-day {
+  break-before: page;
+}
+
+.export .cols-3 {
+  column-count: 3;
+  column-gap: 12.5mm;
+}
+
+.export .day-date {
+  text-align: center;
+  margin-bottom: 8pt;
+}
+
+.export.font-script .day-date {
+  font-family: var(--script);
+}
+
+.export.font-book .day-date {
+  font-family: var(--serif);
+}
+
+.export .day-date strong {
+  display: block;
+  font-size: 14pt;
+}
+
+.export .day-date span {
+  color: #666;
+  font-size: 13pt;
+}
+
+.export .export-day .diary-text {
+  font-size: 14pt;
+  line-height: 1.35;
+  min-height: 0;
+}
+
+.export .export-day .diary-text img {
+  break-inside: avoid;
+}

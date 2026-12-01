@@ -1,0 +1,70 @@
+import type { Extensions } from '@tiptap/core'
+import Highlight from '@tiptap/extension-highlight'
+import Image from '@tiptap/extension-image'
+import TextAlign from '@tiptap/extension-text-align'
+import { Placeholder } from '@tiptap/extensions'
+import StarterKit from '@tiptap/starter-kit'
+import { type HighlightName, nearestHighlight } from '../../../shared/highlight'
+
+// Word puts highlights into inline styles; Chromium drops `mso-highlight` from el.style, so read the raw attribute.
+function highlightFromStyle(el: HTMLElement): HighlightName | null {
+  const style = el.getAttribute('style') ?? ''
+  const value =
+    style.match(/mso-highlight:\s*([^;]+)/i)?.[1] ??
+    style.match(/background(?:-color)?:\s*([^;]+)/i)?.[1]
+  return value ? nearestHighlight(value) : null
+}
+
+const DiaryHighlight = Highlight.extend({
+  addAttributes() {
+    return {
+      color: {
+        default: 'yellow',
+        parseHTML: (el: HTMLElement) =>
+          el.getAttribute('data-color') ?? highlightFromStyle(el) ?? 'yellow',
+        renderHTML: (attrs: { color: HighlightName }) => ({ 'data-color': attrs.color }),
+      },
+    }
+  },
+  parseHTML() {
+    return [
+      { tag: 'mark' },
+      {
+        tag: 'span',
+        getAttrs: (el: HTMLElement) => (highlightFromStyle(el) ? null : false),
+      },
+    ]
+  },
+})
+
+const numberAttr = (name: string, fallback: number | null) => ({
+  default: fallback,
+  parseHTML: (el: HTMLElement) => Number(el.getAttribute(`data-${name}`)) || fallback,
+  renderHTML: (attrs: Record<string, unknown>) =>
+    attrs[name] ? { [`data-${name}`]: attrs[name] } : {},
+})
+
+const DiaryImage = Image.extend({
+  addAttributes() {
+    return {
+      src: { default: null },
+      size: numberAttr('size', 50),
+      width: numberAttr('width', null),
+      height: numberAttr('height', null),
+    }
+  },
+}).configure({ allowBase64: true })
+
+export const diaryExtensions: Extensions = [
+  StarterKit.configure({
+    heading: { levels: [1, 2, 3] },
+    code: false,
+    codeBlock: false,
+    horizontalRule: false,
+    link: false,
+  }),
+  TextAlign.configure({ types: ['heading', 'paragraph'], alignments: ['left', 'center', 'right'] }),
+  DiaryHighlight,
+  DiaryImage,
+  Placeholder.configure({ placeholder: 'Як минув день?' }),
+]
