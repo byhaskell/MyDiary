@@ -4,7 +4,9 @@ import { useUpdateState } from '../hooks/useUpdateState'
 import type { ImportResult } from '../import/runImport'
 import { MIN_PASSWORD } from '../screens/Setup'
 import { AvatarPicker } from './AvatarPicker'
+import { BackupsSection } from './BackupsSection'
 import { ImportSection } from './ImportSection'
+import { RecoverySection } from './RecoverySection'
 
 type Props = {
   profile: Profile
@@ -13,6 +15,7 @@ type Props = {
   onSettings: (s: Partial<Settings>) => void
   onClose: () => void
   importing: boolean
+  restoreBackup: (name: string) => Promise<boolean>
   runImport: (
     paths: string[],
     onProgress: (done: number, total: number) => void,
@@ -53,6 +56,7 @@ export function SettingsDialog({
   onClose,
   importing,
   runImport,
+  restoreBackup,
 }: Props) {
   const update = useUpdateState()
   const [version, setVersion] = useState('')
@@ -243,6 +247,12 @@ export function SettingsDialog({
           </div>
           {pwMessage && <p className={pwMessage.ok ? 'success' : 'error'}>{pwMessage.text}</p>}
         </form>
+
+        <h3>Код відновлення</h3>
+        <RecoverySection />
+
+        <h3>Резервні копії</h3>
+        <BackupsSection restoreBackup={restoreBackup} />
 
         <h3>Перенесення з Word</h3>
         <ImportSection importing={importing} runImport={runImport} />

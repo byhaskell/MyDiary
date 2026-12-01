@@ -7,6 +7,7 @@ import type { DocJson, Profile, Settings } from '../../../shared/types'
 import { Avatar } from '../components/Avatar'
 import { Calendar } from '../components/Calendar'
 import { ExportDialog } from '../components/ExportDialog'
+import { HistoryDialog } from '../components/HistoryDialog'
 import { ImageSizeBar } from '../components/ImageSizeBar'
 import { DownloadIcon, GearIcon, LockIcon } from '../components/icons'
 import { SettingsDialog } from '../components/SettingsDialog'
@@ -32,7 +33,8 @@ export function Diary({ onLocked }: Props): React.JSX.Element | null {
   const [month, setMonth] = useState(monthKey(today))
   const [entryDates, setEntryDates] = useState<string[]>([])
   const [saving, setSaving] = useState(false)
-  const [dialog, setDialog] = useState<'settings' | 'export' | null>(null)
+  const [dialog, setDialog] = useState<'settings' | 'export' | 'history' | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const [importing, setImporting] = useState(false)
   const loadedDate = useRef<string | null>(null)
   const monthRef = useRef(month)
@@ -133,6 +135,7 @@ export function Diary({ onLocked }: Props): React.JSX.Element | null {
       await autosaver.flush()
       editor?.setEditable(false, false)
       try {
+        await window.diary.backupNow('before-import')
         return await editorInserts.track(importFiles(paths, onProgress))
       } finally {
         setImporting(false)
@@ -142,6 +145,43 @@ export function Diary({ onLocked }: Props): React.JSX.Element | null {
     },
     [autosaver, editor, refreshDates],
   )
+
+  const reloadAll = useCallback(async () => {
+    const [p, s] = await Promise.all([window.diary.getProfile(), window.diary.getSettings()])
+    setProfile(p)
+    setSettings(s)
+    setDayRequest((r) => ({ ...r }))
+    refreshDates(monthRef.current)
+  }, [refreshDates])
+
+  const restoreVersion = useCallback(
+    async (id: number) => {
+      await editorInserts.idle()
+      await autosaver.flush()
+      editor?.setEditable(false, false)
+      await window.diary.restoreVersion(id)
+      await reloadAll()
+    },
+    [autosaver, editor, reloadAll],
+  )
+
+  const restoreBackup = useCallback(
+    async (name: string) => {
+      await editorInserts.idle()
+      await autosaver.flush()
+      editor?.setEditable(false, false)
+      try {
+        return await window.diary.restoreBackup(name)
+      } finally {
+        await reloadAll()
+      }
+    },
+    [autosaver, editor, reloadAll],
+  )
+
+  useEffect(() => {
+    window.diary.takeNotice().then(setNotice)
+  }, [])
 
   const restartForUpdate = useCallback(async () => {
     await lock()
@@ -193,17 +233,30 @@ export function Diary({ onLocked }: Props): React.JSX.Element | null {
       </aside>
 
       <div className="page">
+        {notice && (
+          <div className="notice-bar" role="alert">
+            {notice}
+            <button type="button" className="btn ghost" onClick={() => setNotice(null)}>
+              Зрозуміло
+            </button>
+          </div>
+        )}
         <Toolbar editor={editor} saving={saving} disabled={importing} />
         <div className="sheet">
           <div className="sheet-inner">
             <div className="date-head">
               <span className="date-num">{title.day}</span>
               <span className="date-rest">{title.rest}</span>
-              {selected !== today && (
-                <button type="button" className="today-link" onClick={() => selectDay(today)}>
-                  Сьогодні
+              <span className="date-actions">
+                <button type="button" className="today-link" onClick={() => setDialog('history')}>
+                  Історія
                 </button>
-              )}
+                {selected !== today && (
+                  <button type="button" className="today-link" onClick={() => selectDay(today)}>
+                    Сьогодні
+                  </button>
+                )}
+              </span>
             </div>
             <div className={`font-${settings.diaryFont}`}>
               <EditorContent editor={editor} />
@@ -213,6 +266,9 @@ export function Diary({ onLocked }: Props): React.JSX.Element | null {
         </div>
       </div>
 
+      {dialog === 'history' && (
+        <HistoryDialog date={selected} onRestore={restoreVersion} onClose={() => setDialog(null)} />
+      )}
       {dialog === 'export' && (
         <ExportDialog
           today={today}
@@ -238,6 +294,7 @@ export function Diary({ onLocked }: Props): React.JSX.Element | null {
           onClose={() => setDialog(null)}
           importing={importing}
           runImport={runImport}
+          restoreBackup={restoreBackup}
         />
       )}
     </div>

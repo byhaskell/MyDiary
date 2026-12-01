@@ -1,9 +1,15 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { FingerprintIcon, LockIcon } from '../components/icons'
+import { RecoverAccess } from './RecoverAccess'
 
-type Props = { touchIdEnabled: boolean; onUnlocked: () => void }
+export const UNOPENABLE =
+  'Записи не вдалося відкрити: файл пошкоджено, а справних резервних копій немає. Нічого не видалено.'
 
-export function Lock({ touchIdEnabled, onUnlocked }: Props): React.JSX.Element {
+type Props = { touchIdEnabled: boolean; recoveryCodeSet: boolean; onUnlocked: () => void }
+
+export function Lock({ touchIdEnabled, recoveryCodeSet, onUnlocked }: Props): React.JSX.Element {
+  const [recovering, setRecovering] = useState(false)
+  const [forgot, setForgot] = useState(false)
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -14,8 +20,9 @@ export function Lock({ touchIdEnabled, onUnlocked }: Props): React.JSX.Element {
   }, [])
 
   const tryTouchId = useCallback(async () => {
-    const ok = await window.diary.unlockWithTouchId().catch(() => false)
-    if (ok) onUnlocked()
+    const result = await window.diary.unlockWithTouchId().catch(() => 'wrong' as const)
+    if (result === 'ok') onUnlocked()
+    if (result === 'unopenable') setError(UNOPENABLE)
   }, [onUnlocked])
 
   useEffect(() => {
@@ -25,12 +32,17 @@ export function Lock({ touchIdEnabled, onUnlocked }: Props): React.JSX.Element {
   const submit = async (e: FormEvent): Promise<void> => {
     e.preventDefault()
     setBusy(true)
-    const ok = await window.diary.unlockWithPassword(password).catch(() => false)
+    const result = await window.diary
+      .unlockWithPassword(password)
+      .catch(() => 'unopenable' as const)
     setBusy(false)
-    if (ok) return onUnlocked()
-    setError('Невірний пароль.')
+    if (result === 'ok') return onUnlocked()
+    setError(result === 'wrong' ? 'Невірний пароль.' : UNOPENABLE)
     setPassword('')
   }
+
+  if (recovering)
+    return <RecoverAccess onUnlocked={onUnlocked} onBack={() => setRecovering(false)} />
 
   return (
     <div className="centered">
@@ -64,6 +76,18 @@ export function Lock({ touchIdEnabled, onUnlocked }: Props): React.JSX.Element {
           </button>
         </form>
         {error && <p className="error">{error}</p>}
+        <button
+          type="button"
+          className="link-btn"
+          onClick={() => (recoveryCodeSet ? setRecovering(true) : setForgot(true))}
+        >
+          Забули пароль?
+        </button>
+        {forgot && (
+          <p className="optional">
+            Код відновлення для цих записів не створювали, тож без пароля їх не відкрити.
+          </p>
+        )}
       </div>
     </div>
   )

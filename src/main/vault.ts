@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto'
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import {
   closeSync,
   existsSync,
@@ -6,55 +6,104 @@ import {
   openSync,
   readFileSync,
   renameSync,
-  rmSync,
   writeSync,
 } from 'node:fs'
 import { join } from 'node:path'
 import Database from 'better-sqlite3-multiple-ciphers'
 import { argon2id } from 'hash-wasm'
-import { type Db, migrate } from './db'
+import { normalizeRecoveryCode } from '../shared/recoveryCode'
+import { createBackup, setAsideOrphan } from './backups'
+import { applyKey, openEncrypted } from './cipher'
+import { type Db, migrate, needsMigration } from './db'
+
+export { normalizeRecoveryCode }
 
 export type Kdf = { m: number; t: number; p: number }
 
+// The database key is random; vault.json stores it encrypted ("wrapped") by the password
+// and by the recovery code, so either one can open it and neither change touches the database.
+type Wrapped = { salt: string; iv: string; tag: string; data: string; kdf?: Kdf }
+
 export type VaultFile = {
-  version: 1
-  salt: string
+  version: 2
   kdf: Kdf
+  password: Wrapped
+  recovery: Wrapped | null
   touchId: string | null
 }
 
+// Written by 0.1.0: the database key was derived from the password directly.
+type LegacyVault = { version: 1; salt: string; kdf: Kdf; touchId: string | null }
+
+type AnyVault = VaultFile | LegacyVault
+
 const VAULT_FILE = 'vault.json'
+const VAULT_RESERVE = 'vault.backup.json'
 const DB_FILE = 'diary.db'
 const KDF: Kdf = { m: 65536, t: 3, p: 1 }
-
+// Crockford base32: no I, L, O, U, so the code survives being read aloud or handwritten.
+const CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 export function vaultExists(dir: string): boolean {
-  return existsSync(join(dir, VAULT_FILE))
+  return existsSync(join(dir, VAULT_FILE)) || existsSync(join(dir, VAULT_RESERVE))
 }
 
-export function readVault(dir: string): VaultFile {
-  return JSON.parse(readFileSync(join(dir, VAULT_FILE), 'utf8'))
+function parseVault(path: string): AnyVault | null {
+  try {
+    const v = JSON.parse(readFileSync(path, 'utf8'))
+    return v?.version === 1 || v?.version === 2 ? v : null
+  } catch {
+    return null
+  }
 }
 
-// Losing the salt makes every entry unreadable, so the file is replaced atomically.
-function writeVaultTemp(dir: string, v: VaultFile): string {
-  const tmp = join(dir, `${VAULT_FILE}.tmp`)
+export function readVault(dir: string): AnyVault {
+  const vault = parseVault(join(dir, VAULT_FILE)) ?? parseVault(join(dir, VAULT_RESERVE))
+  if (!vault) throw new Error('vault unreadable')
+  return vault
+}
+
+function fsyncDir(dir: string): void {
+  try {
+    const fd = openSync(dir, 'r')
+    fsyncSync(fd)
+    closeSync(fd)
+  } catch {
+    // Windows cannot open directories; NTFS journals the rename itself.
+  }
+}
+
+function writeAtomically(dir: string, name: string, content: string): void {
+  const tmp = join(dir, `${name}.tmp`)
   const fd = openSync(tmp, 'w')
   try {
-    writeSync(fd, JSON.stringify(v, null, 2))
+    writeSync(fd, content)
     fsyncSync(fd)
   } finally {
     closeSync(fd)
   }
-  return tmp
+  renameSync(tmp, join(dir, name))
+  fsyncDir(dir)
 }
 
-export function writeVault(dir: string, v: VaultFile): void {
-  renameSync(writeVaultTemp(dir, v), join(dir, VAULT_FILE))
+// Losing the wrapped key loses every entry, so both copies are always written, never copied over.
+export function writeVault(dir: string, v: AnyVault): void {
+  const content = JSON.stringify(v, null, 2)
+  writeAtomically(dir, VAULT_FILE, content)
+  writeAtomically(dir, VAULT_RESERVE, content)
 }
 
-async function deriveKey(password: string, salt: string, kdf: Kdf): Promise<Buffer> {
+// Rewrites whichever copy is unreadable from the readable one.
+export function repairVault(dir: string): void {
+  const main = parseVault(join(dir, VAULT_FILE))
+  const reserve = parseVault(join(dir, VAULT_RESERVE))
+  if (main && reserve && JSON.stringify(main) === JSON.stringify(reserve)) return
+  const good = main ?? reserve
+  if (good) writeVault(dir, good)
+}
+
+async function deriveKey(secret: string, salt: string, kdf: Kdf): Promise<Buffer> {
   const hash = await argon2id({
-    password,
+    password: secret,
     salt: Buffer.from(salt, 'hex'),
     memorySize: kdf.m,
     iterations: kdf.t,
@@ -65,89 +114,148 @@ async function deriveKey(password: string, salt: string, kdf: Kdf): Promise<Buff
   return Buffer.from(hash)
 }
 
-function applyKey(db: Db, key: Buffer, pragma: 'key' | 'rekey'): void {
-  db.pragma("cipher='sqlcipher'")
-  db.pragma('legacy=4')
-  db.pragma(`${pragma}="x'${key.toString('hex')}'"`)
+async function wrapKey(secret: string, key: Buffer): Promise<Wrapped> {
+  const salt = randomBytes(16).toString('hex')
+  const iv = randomBytes(12)
+  const cipher = createCipheriv('aes-256-gcm', await deriveKey(secret, salt, KDF), iv)
+  const data = Buffer.concat([cipher.update(key), cipher.final()])
+  return {
+    salt,
+    iv: iv.toString('hex'),
+    tag: cipher.getAuthTag().toString('hex'),
+    data: data.toString('hex'),
+    kdf: KDF,
+  }
 }
 
-export function openWithKey(dir: string, key: Buffer): Db | null {
-  const db = new Database(join(dir, DB_FILE), { fileMustExist: true })
+async function unwrapKey(secret: string, w: Wrapped, fallbackKdf: Kdf): Promise<Buffer | null> {
   try {
-    applyKey(db, key, 'key')
-    db.prepare('SELECT count(*) FROM sqlite_master').get()
-    migrate(db)
-    return db
+    const decipher = createDecipheriv(
+      'aes-256-gcm',
+      await deriveKey(secret, w.salt, w.kdf ?? fallbackKdf),
+      Buffer.from(w.iv, 'hex'),
+    )
+    decipher.setAuthTag(Buffer.from(w.tag, 'hex'))
+    return Buffer.concat([decipher.update(Buffer.from(w.data, 'hex')), decipher.final()])
   } catch {
-    db.close()
     return null
   }
 }
 
-export async function createVault(dir: string, password: string): Promise<{ db: Db; key: Buffer }> {
-  const salt = randomBytes(16).toString('hex')
-  const key = await deriveKey(password, salt, KDF)
-  // Without vault.json a leftover database (crashed first setup) can never be opened.
-  rmSync(join(dir, DB_FILE), { force: true })
-  const db = new Database(join(dir, DB_FILE))
-  applyKey(db, key, 'key')
+function generateRecoveryCode(): string {
+  const chars = [...randomBytes(24)].map((b) => CODE_ALPHABET[b & 31])
+  return Array.from({ length: 6 }, (_, i) => chars.slice(i * 4, i * 4 + 4).join('')).join('-')
+}
+
+// Opens and migrates; used once the key is known to be right. Unlock goes through openVerified.
+export function openWithKey(dir: string, key: Buffer): Db | null {
+  const db = openEncrypted(join(dir, DB_FILE), key)
+  if (!db) return null
+  if (needsMigration(db)) {
+    try {
+      // A schema change from an update is the one bulk rewrite of the data; keep a copy first.
+      createBackup(dir, db, 'before-update')
+    } catch {
+      // A full disk must not lock the person out; the migration runs in a transaction anyway.
+    }
+  }
   migrate(db)
-  writeVault(dir, { version: 1, salt, kdf: KDF, touchId: null })
-  return { db, key }
+  return db
+}
+
+export async function createVault(
+  dir: string,
+  password: string,
+): Promise<{ db: Db; key: Buffer; recoveryCode: string }> {
+  const key = randomBytes(32)
+  const recoveryCode = generateRecoveryCode()
+  const vault: VaultFile = {
+    version: 2,
+    kdf: KDF,
+    password: await wrapKey(password, key),
+    recovery: await wrapKey(normalizeRecoveryCode(recoveryCode), key),
+    touchId: null,
+  }
+  // A database without a vault cannot be opened, but it is moved aside rather than deleted.
+  setAsideOrphan(dir)
+  const db = new Database(join(dir, DB_FILE))
+  applyKey(db, key)
+  migrate(db)
+  writeVault(dir, vault)
+  return { db, key, recoveryCode }
+}
+
+export async function unlockKeyWithPassword(dir: string, password: string): Promise<Buffer | null> {
+  if (!password) return null
+  const vault = readVault(dir)
+  if (vault.version === 2) return unwrapKey(password, vault.password, vault.kdf)
+
+  const key = await deriveKey(password, vault.salt, vault.kdf)
+  const probe = openEncrypted(join(dir, DB_FILE), key)
+  if (!probe) return null
+  probe.close()
+  writeVault(dir, {
+    version: 2,
+    kdf: KDF,
+    password: await wrapKey(password, key),
+    recovery: null,
+    touchId: vault.touchId,
+  })
+  return key
 }
 
 export async function openWithPassword(
   dir: string,
   password: string,
 ): Promise<{ db: Db; key: Buffer } | null> {
-  if (!password) return null
+  const key = await unlockKeyWithPassword(dir, password)
+  const db = key && openWithKey(dir, key)
+  return key && db ? { db, key } : null
+}
+
+export async function changePassword(dir: string, current: string, next: string): Promise<boolean> {
   const vault = readVault(dir)
-  const key = await deriveKey(password, vault.salt, vault.kdf)
-  const db = openWithKey(dir, key)
-  if (db) return { db, key }
-  return openWithPendingVault(dir, password)
+  if (vault.version !== 2) return false
+  const key = await unwrapKey(current, vault.password, vault.kdf)
+  if (!key) return false
+  writeVault(dir, { ...vault, password: await wrapKey(next, key) })
+  return true
 }
 
-// A password change rekeys the database before vault.json is replaced; if that last step
-// failed, the new salt is still in the temp file.
-async function openWithPendingVault(
-  dir: string,
-  password: string,
-): Promise<{ db: Db; key: Buffer } | null> {
-  const tmp = join(dir, `${VAULT_FILE}.tmp`)
-  if (!existsSync(tmp)) return null
-  const pending = JSON.parse(readFileSync(tmp, 'utf8')) as VaultFile
-  const key = await deriveKey(password, pending.salt, pending.kdf)
-  const db = openWithKey(dir, key)
-  if (!db) return null
-  try {
-    renameSync(tmp, join(dir, VAULT_FILE))
-  } catch {
-    // Still locked (e.g. by antivirus); the temp file keeps working until a later open succeeds.
-  }
-  return { db, key }
+export function hasRecoveryCode(dir: string): boolean {
+  const vault = readVault(dir)
+  return vault.version === 2 && vault.recovery !== null
 }
 
-export async function changePassword(
+export async function recoverKeyWithCode(
   dir: string,
-  db: Db,
-  current: string,
-  next: string,
+  code: string,
+  newPassword: string,
 ): Promise<Buffer | null> {
-  const check = await openWithPassword(dir, current)
-  if (!check) return null
-  check.db.close()
-
   const vault = readVault(dir)
-  const salt = randomBytes(16).toString('hex')
-  const key = await deriveKey(next, salt, KDF)
-  // The new salt must be on disk before rekey, otherwise a failed write orphans the database.
-  const tmp = writeVaultTemp(dir, { ...vault, salt, kdf: KDF })
-  db.pragma(`rekey="x'${key.toString('hex')}'"`)
-  try {
-    renameSync(tmp, join(dir, VAULT_FILE))
-  } catch {
-    // The database already uses the new key; openWithPendingVault finishes the swap later.
-  }
+  if (vault.version !== 2 || !vault.recovery) return null
+  const key = await unwrapKey(normalizeRecoveryCode(code), vault.recovery, vault.kdf)
+  if (!key) return null
+  writeVault(dir, { ...vault, password: await wrapKey(newPassword, key) })
   return key
+}
+
+export async function recoverWithCode(
+  dir: string,
+  code: string,
+  newPassword: string,
+): Promise<{ db: Db; key: Buffer } | null> {
+  const key = await recoverKeyWithCode(dir, code, newPassword)
+  const db = key && openWithKey(dir, key)
+  return key && db ? { db, key } : null
+}
+
+export async function createRecoveryCode(dir: string, password: string): Promise<string | null> {
+  const vault = readVault(dir)
+  if (vault.version !== 2) return null
+  const key = await unwrapKey(password, vault.password, vault.kdf)
+  if (!key) return null
+  const code = generateRecoveryCode()
+  writeVault(dir, { ...vault, recovery: await wrapKey(normalizeRecoveryCode(code), key) })
+  return code
 }

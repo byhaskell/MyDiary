@@ -12,7 +12,9 @@ import type {
   ImportFile,
   Profile,
   Settings,
+  UnlockResult,
 } from '../shared/types'
+import { createBackup, isKnownBackup, lastBackupTime, listBackups, restoreBackup } from './backups'
 import * as db from './db'
 import { docxToHtml } from './docxImport'
 import { buildDocx } from './export/docx'
@@ -22,12 +24,17 @@ import { selectEntries, selectionBounds } from './export/select'
 import { linuxScreenLockWatched } from './screenLock'
 import { getDb, getKey, lock, setSession } from './session'
 import { disableTouchId, enableTouchId, touchIdAvailable, unlockKeyWithTouchId } from './touchId'
+import { openVerified } from './unlock'
 import {
   changePassword,
+  createRecoveryCode,
   createVault,
+  hasRecoveryCode,
   openWithKey,
-  openWithPassword,
   readVault,
+  recoverKeyWithCode,
+  repairVault,
+  unlockKeyWithPassword,
   vaultExists,
 } from './vault'
 
@@ -118,6 +125,8 @@ async function readDocxFile(path: string): Promise<ImportFile> {
   return readDocx(path)
 }
 
+const DAY_MS = 24 * 60 * 60_000
+
 const handle = (method: string, fn: (...args: never[]) => unknown): void => {
   ipcMain.handle(`diary:${method}`, (_e, ...args) => fn(...(args as never[])))
 }
@@ -132,31 +141,110 @@ export function registerIpc(): void {
       touchIdAvailable: touchIdAvailable(),
       touchIdEnabled: initialized && touchIdAvailable() && readVault(dir).touchId !== null,
       screenLockWatched: process.platform !== 'linux' || linuxScreenLockWatched(),
+      recoveryCodeSet: initialized && hasRecoveryCode(dir),
       version: app.getVersion(),
     }
   })
 
+  let notice: string | null = null
+
+  // The key is already proven right here, so no later failure may look like a wrong password,
+  // and backups or vault repair must never block opening the records.
+  const startSession = (key: Buffer): UnlockResult => {
+    let opened: ReturnType<typeof openVerified> = null
+    try {
+      opened = openVerified(dir, key)
+    } catch {
+      opened = null
+    }
+    if (!opened) return 'unopenable'
+    setSession(opened.db, key)
+    const notices = [opened.notice]
+    try {
+      repairVault(dir)
+    } catch {
+      // The readable copy still works; repair is retried on the next unlock.
+    }
+    try {
+      const last = lastBackupTime(dir)
+      if (last === null || Date.now() - last > DAY_MS) createBackup(dir, opened.db, 'daily')
+    } catch {
+      notices.push('Не вдалося зробити щоденну резервну копію: перевірте, чи є місце на диску.')
+    }
+    try {
+      if (!hasRecoveryCode(dir)) {
+        notices.push(
+          'Коду відновлення ще немає. Створіть його в «Налаштуваннях», щоб забутий пароль не означав утрату записів.',
+        )
+      }
+    } catch {
+      // Status only; never blocks opening.
+    }
+    notice = notices.filter(Boolean).join(' ') || null
+    return 'ok'
+  }
+
+  const keyOrUnopenable = async (get: () => Promise<Buffer | null>): Promise<UnlockResult> => {
+    let key: Buffer | null
+    try {
+      key = await get()
+    } catch {
+      return 'unopenable'
+    }
+    return key ? startSession(key) : 'wrong'
+  }
+
   handle('setup', async (input: { profile: Profile; password: string; enableTouchId: boolean }) => {
     if (vaultExists(dir)) throw new Error('already initialized')
-    const { db: created, key } = await createVault(dir, input.password)
+    const { db: created, key, recoveryCode } = await createVault(dir, input.password)
     db.setProfile(created, input.profile)
-    if (input.enableTouchId && touchIdAvailable()) enableTouchId(dir, key)
+    try {
+      if (input.enableTouchId && touchIdAvailable()) enableTouchId(dir, key)
+    } catch {
+      // Touch ID can be turned on later in settings; the recovery code must still be shown.
+    }
     setSession(created, key)
+    return { recoveryCode }
   })
 
-  handle('unlockWithPassword', async (password: string) => {
-    const opened = await openWithPassword(dir, password)
-    if (!opened) return false
-    setSession(opened.db, opened.key)
-    return true
+  handle('unlockWithPassword', (password: string) =>
+    keyOrUnopenable(() => unlockKeyWithPassword(dir, password)),
+  )
+
+  handle('unlockWithTouchId', () => keyOrUnopenable(() => unlockKeyWithTouchId(dir)))
+
+  handle('recoverWithCode', (code: string, newPassword: string) =>
+    keyOrUnopenable(() => recoverKeyWithCode(dir, code, newPassword)),
+  )
+
+  handle('createRecoveryCode', (password: string) => {
+    getDb()
+    return createRecoveryCode(dir, password)
   })
 
-  handle('unlockWithTouchId', async () => {
-    const key = await unlockKeyWithTouchId(dir)
-    const opened = key && openWithKey(dir, key)
-    if (!key || !opened) return false
-    setSession(opened, key)
-    return true
+  handle('saveRecoveryCodeFile', async (code: string) => {
+    const options = {
+      title: "Збережіть код поза цим комп'ютером",
+      message: 'Найкраще — на флешку або в місце, до якого має доступ лише власник записів.',
+      defaultPath: 'Тайнопис — код відновлення.txt',
+      filters: [{ name: 'Текст', extensions: ['txt'] }],
+    }
+    const parent = BrowserWindow.getFocusedWindow()
+    const { canceled, filePath } = parent
+      ? await dialog.showSaveDialog(parent, options)
+      : await dialog.showSaveDialog(options)
+    if (canceled || !filePath) return 'cancelled'
+    await writeFile(
+      filePath,
+      `Код відновлення Тайнопису\n\n${code}\n\nЗ ним можна задати новий пароль, якщо старий забуто.\nЗберігайте окремо від комп'ютера.\n`,
+    )
+    return 'saved'
+  })
+
+  handle('takeNotice', () => {
+    const current = notice
+    notice = null
+    return current
   })
 
   handle('lock', () => lock())
@@ -171,18 +259,46 @@ export function registerIpc(): void {
     else disableTouchId(dir)
   })
 
-  handle('changePassword', async (current: string, next: string) => {
-    const key = await changePassword(dir, getDb(), current, next)
-    if (!key) return false
-    if (readVault(dir).touchId) enableTouchId(dir, key)
-    setSession(getDb(), key)
-    return true
+  handle('changePassword', (current: string, next: string) => {
+    getDb()
+    return changePassword(dir, current, next)
   })
 
   handle('listEntryDates', (month: string) => db.listEntryDates(getDb(), month))
   handle('listEntryMonths', () => db.listEntryMonths(getDb()))
   handle('getEntry', (date: string) => db.getEntry(getDb(), date))
   handle('saveEntry', (date: string, doc: DocJson | null) => db.saveEntry(getDb(), date, doc))
+  handle('listVersions', (date: string) => db.listVersions(getDb(), date))
+  handle('getVersion', (id: number) => db.getVersion(getDb(), id))
+  handle('restoreVersion', (id: number) => {
+    db.restoreVersion(getDb(), id)
+  })
+
+  handle('listBackups', () => {
+    getDb()
+    return listBackups(dir)
+  })
+  handle('backupNow', (reason: 'manual' | 'before-import') => {
+    createBackup(dir, getDb(), reason === 'before-import' ? 'before-import' : 'manual')
+  })
+  handle('restoreBackup', (name: string) => {
+    if (!isKnownBackup(dir, name)) return false
+    const key = getKey()
+    const current = getDb()
+    createBackup(dir, current, 'before-restore', new Date(), name)
+    current.close()
+    let restored = false
+    try {
+      restored = restoreBackup(dir, name, key)
+    } catch {
+      restored = false
+    }
+    // Whatever happened, the session must hold an open database again.
+    const opened = openWithKey(dir, key)
+    if (!opened) throw new Error('database cannot be opened')
+    setSession(opened, key)
+    return restored
+  })
 
   handle('countEntries', (sel: ExportSelection) => entriesFor(sel).length)
   handle('exportEntries', exportEntries)

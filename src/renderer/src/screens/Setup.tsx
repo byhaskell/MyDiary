@@ -2,6 +2,7 @@ import { type FormEvent, useState } from 'react'
 import type { Avatar } from '../../../shared/types'
 import { AVATAR_COLORS } from '../components/Avatar'
 import { AvatarPicker } from '../components/AvatarPicker'
+import { RecoveryCodeView } from '../components/RecoveryCodeView'
 
 export const MIN_PASSWORD = 6
 
@@ -15,6 +16,8 @@ export function Setup({ touchIdAvailable, onDone }: Props): React.JSX.Element {
   const [touchId, setTouchId] = useState(touchIdAvailable)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [recoveryCode, setRecoveryCode] = useState<string | null>(null)
+  const [codeKept, setCodeKept] = useState(false)
 
   const submit = async (e: FormEvent): Promise<void> => {
     e.preventDefault()
@@ -24,16 +27,42 @@ export function Setup({ touchIdAvailable, onDone }: Props): React.JSX.Element {
     setError('')
     setBusy(true)
     try {
-      await window.diary.setup({
+      const result = await window.diary.setup({
         profile: { name: name.trim(), avatar },
         password,
         enableTouchId: touchId,
       })
-      onDone()
+      setRecoveryCode(result.recoveryCode)
     } catch {
       setBusy(false)
       setError('Не вдалося створити Тайнопис. Спробуйте ще раз.')
     }
+  }
+
+  if (recoveryCode) {
+    return (
+      <div className="centered">
+        <div className="setup-card">
+          <h1>Код відновлення</h1>
+          <p className="lead">
+            Якщо забудете пароль, лише цей код поверне доступ до записів. Запишіть його або
+            збережіть у файл поза цим комп'ютером. Більше він не показуватиметься.
+          </p>
+          <RecoveryCodeView code={recoveryCode} />
+          <label className="check" style={{ marginTop: 24 }}>
+            <input
+              type="checkbox"
+              checked={codeKept}
+              onChange={(e) => setCodeKept(e.target.checked)}
+            />
+            <span>Код записано в надійному місці</span>
+          </label>
+          <button type="button" className="btn wide" disabled={!codeKept} onClick={onDone}>
+            Продовжити
+          </button>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -87,8 +116,8 @@ export function Setup({ touchIdAvailable, onDone }: Props): React.JSX.Element {
         </div>
 
         <div className="warning">
-          Якщо забудете пароль, записи не відновити — ні вам, ні комусь іншому. Запишіть його в
-          надійному місці.
+          Якщо забудете пароль, доступ поверне лише код відновлення. Його буде показано на
+          наступному кроці.
         </div>
 
         {touchIdAvailable && (

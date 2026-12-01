@@ -26,6 +26,12 @@ export default function App(): React.JSX.Element | null {
   if (stage === 'setup')
     return <Setup touchIdAvailable={status.touchIdAvailable} onDone={unlocked} />
   if (stage === 'locked')
-    return <Lock touchIdEnabled={status.touchIdEnabled} onUnlocked={unlocked} />
+    return (
+      <Lock
+        touchIdEnabled={status.touchIdEnabled}
+        recoveryCodeSet={status.recoveryCodeSet}
+        onUnlocked={unlocked}
+      />
+    )
   return <Diary onLocked={showLock} />
 }

@@ -26,6 +26,10 @@ export type Settings = {
 
 export type EntryRow = { date: string; content: DocJson }
 
+export type VersionInfo = { id: number; savedAt: string; preview: string }
+
+export type BackupInfo = { name: string; createdAt: string; reason: string; size: number }
+
 export type ExportSelection =
   | { kind: 'months'; months: string[] }
   | { kind: 'range'; from: string; to: string }
@@ -39,6 +43,8 @@ export type ExportRequest = {
 }
 
 export type ExportResult = 'saved' | 'cancelled' | 'empty'
+
+export type UnlockResult = 'ok' | 'wrong' | 'unopenable'
 
 export type ImportFile = { name: string; modifiedYear: number; html: string | null }
 
@@ -56,14 +62,29 @@ export type AppStatus = {
   touchIdAvailable: boolean
   touchIdEnabled: boolean
   screenLockWatched: boolean
+  recoveryCodeSet: boolean
   version: string
 }
 
 export interface DiaryApi {
   getStatus(): Promise<AppStatus>
-  setup(input: { profile: Profile; password: string; enableTouchId: boolean }): Promise<void>
-  unlockWithPassword(password: string): Promise<boolean>
-  unlockWithTouchId(): Promise<boolean>
+  setup(input: {
+    profile: Profile
+    password: string
+    enableTouchId: boolean
+  }): Promise<{ recoveryCode: string }>
+  recoverWithCode(code: string, newPassword: string): Promise<UnlockResult>
+  createRecoveryCode(password: string): Promise<string | null>
+  saveRecoveryCodeFile(code: string): Promise<'saved' | 'cancelled'>
+  takeNotice(): Promise<string | null>
+  listVersions(date: string): Promise<VersionInfo[]>
+  getVersion(id: number): Promise<DocJson | null>
+  restoreVersion(id: number): Promise<void>
+  listBackups(): Promise<BackupInfo[]>
+  backupNow(reason: 'manual' | 'before-import'): Promise<void>
+  restoreBackup(name: string): Promise<boolean>
+  unlockWithPassword(password: string): Promise<UnlockResult>
+  unlockWithTouchId(): Promise<UnlockResult>
   lock(): Promise<void>
   getProfile(): Promise<Profile>
   setProfile(p: Profile): Promise<void>
