@@ -571,11 +571,13 @@ button:disabled {
 }
 
 .font-script .diary-text {
-  font: 400 21px / 1.5 var(--script);
+  --diary-font: var(--script);
+  font: 400 21px / 1.5 var(--diary-font);
 }
 
 .font-book .diary-text {
-  font: 400 17px / 1.7 var(--serif);
+  --diary-font: var(--serif);
+  font: 400 17px / 1.7 var(--diary-font);
 }
 
 .diary-text p {

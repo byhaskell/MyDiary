@@ -32,6 +32,20 @@ describe('docToHtml', () => {
     )
   })
 
+  it('renders Word fonts with the diary font as fallback, and sizes', () => {
+    const doc: DocJson = {
+      type: 'doc',
+      content: [
+        para('a', [
+          { type: 'textStyle', attrs: { fontFamily: 'Times New Roman', fontSize: '14pt' } },
+        ]),
+      ],
+    }
+    expect(docToHtml(doc)).toBe(
+      '<p><span style="font-family:&quot;Times New Roman&quot;, var(--diary-font);font-size:14pt">a</span></p>',
+    )
+  })
+
   it('renders headings, lists, quotes, breaks and images', () => {
     const doc: DocJson = {
       type: 'doc',

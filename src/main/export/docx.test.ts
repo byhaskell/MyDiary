@@ -22,6 +22,13 @@ const entries: EntryRow[] = [
               marks: [{ type: 'highlight', attrs: { color: 'yellow' } }],
             },
             { type: 'text', text: '😘❤️' },
+            {
+              type: 'text',
+              text: 'шрифт з Word',
+              marks: [
+                { type: 'textStyle', attrs: { fontFamily: 'Times New Roman', fontSize: '15pt' } },
+              ],
+            },
           ],
         },
         {
@@ -83,6 +90,13 @@ describe('buildDocx', () => {
   it('uses Monotype Corsiva for the handwritten font and Georgia for the book font', async () => {
     expect((await unpack('script', 3)).styles).toContain('Monotype Corsiva')
     expect((await unpack('book', 1)).styles).toContain('Georgia')
+  })
+
+  it('keeps fonts and sizes pasted from Word', async () => {
+    const { document } = await unpack('script', 3)
+    expect(document).toMatch(
+      /<w:r>(?:(?!<\/w:r>).)*Times New Roman(?:(?!<\/w:r>).)*<w:sz w:val="30"\/>(?:(?!<\/w:r>).)*шрифт з Word/s,
+    )
   })
 
   it('embeds images', async () => {

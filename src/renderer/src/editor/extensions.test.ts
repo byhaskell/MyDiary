@@ -33,11 +33,35 @@ describe('diaryExtensions', () => {
     ])
   })
 
-  it('drops Word fonts and sizes', () => {
+  it('keeps Word fonts and sizes', () => {
     const json = parse(
-      `<p><span style="font-family:'Monotype Corsiva';font-size:14pt">рядок</span></p>`,
+      `<p><span style="font-family:'Monotype Corsiva',serif;font-size:14.0pt">рядок</span></p>`,
     )
-    expect(json.content?.[0].content?.[0]).toEqual({ type: 'text', text: 'рядок' })
+    expect(json.content?.[0].content?.[0]).toEqual({
+      type: 'text',
+      text: 'рядок',
+      marks: [{ type: 'textStyle', attrs: { fontFamily: 'Monotype Corsiva', fontSize: '14pt' } }],
+    })
+  })
+
+  it('keeps font and highlight set on the same Word span', () => {
+    const json = parse(
+      '<p><span style="font-family:Georgia;background:yellow;mso-highlight:yellow">x</span></p>',
+    )
+    expect(json.content?.[0].content?.[0].marks).toEqual([
+      { type: 'textStyle', attrs: { fontFamily: 'Georgia', fontSize: null } },
+      { type: 'highlight', attrs: { color: 'yellow' } },
+    ])
+  })
+
+  it('ignores Word spans without a font or size', () => {
+    const json = parse('<p><span lang=UK style="mso-ansi-language:UK">x</span></p>')
+    expect(json.content?.[0].content?.[0]).toEqual({ type: 'text', text: 'x' })
+  })
+
+  it('ignores relative font sizes', () => {
+    const json = parse('<p><span style="font-size:larger">x</span></p>')
+    expect(json.content?.[0].content?.[0]).toEqual({ type: 'text', text: 'x' })
   })
 
   it('keeps emoji', () => {

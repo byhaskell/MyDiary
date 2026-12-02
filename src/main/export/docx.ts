@@ -13,6 +13,7 @@ import {
   VerticalAlignSection,
 } from 'docx'
 import { formatExportDate, weekdayName } from '../../shared/dates'
+import { halfPoints } from '../../shared/textStyle'
 import type { DocMark, DocNode } from '../../shared/types'
 import { type ExportInput, pluralEntries } from './html'
 
@@ -44,7 +45,10 @@ type Ctx = {
 function textRuns(node: DocNode, ctx: Ctx): TextRun[] {
   const has = (type: string): DocMark | undefined => node.marks?.find((m) => m.type === type)
   const highlight = has('highlight')?.attrs?.color as 'yellow' | 'cyan' | 'green' | 'magenta'
+  const style = has('textStyle')?.attrs
   const base = {
+    font: style?.fontFamily ? String(style.fontFamily) : undefined,
+    size: halfPoints(style?.fontSize),
     bold: Boolean(has('bold')),
     italics: Boolean(has('italic')) || ctx.italics,
     underline: has('underline') ? {} : undefined,

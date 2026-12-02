@@ -1,10 +1,11 @@
-import type { Extensions } from '@tiptap/core'
+import { type Extensions, Mark } from '@tiptap/core'
 import Highlight from '@tiptap/extension-highlight'
 import Image from '@tiptap/extension-image'
 import TextAlign from '@tiptap/extension-text-align'
 import { Placeholder } from '@tiptap/extensions'
 import StarterKit from '@tiptap/starter-kit'
 import { type HighlightName, nearestHighlight } from '../../../shared/highlight'
+import { fontName, fontSize, textStyleCss } from '../../../shared/textStyle'
 
 // Word puts highlights into inline styles; Chromium drops `mso-highlight` from el.style, so read the raw attribute.
 function highlightFromStyle(el: HTMLElement): HighlightName | null {
@@ -37,6 +38,40 @@ const DiaryHighlight = Highlight.extend({
   },
 })
 
+const styleAttr = (name: 'fontFamily' | 'fontSize', parse: (el: HTMLElement) => string | null) => ({
+  default: null,
+  parseHTML: parse,
+  renderHTML: (attrs: Record<string, unknown>) =>
+    attrs[name] ? { style: textStyleCss({ [name]: attrs[name] }) } : {},
+})
+
+const parseFont = (el: HTMLElement) => fontName(el.style.fontFamily)
+const parseSize = (el: HTMLElement) => fontSize(el.style.fontSize)
+
+const WordTextStyle = Mark.create({
+  name: 'textStyle',
+  // Must see Word spans before Highlight, which consumes them.
+  priority: 101,
+  addAttributes() {
+    return {
+      fontFamily: styleAttr('fontFamily', parseFont),
+      fontSize: styleAttr('fontSize', parseSize),
+    }
+  },
+  parseHTML() {
+    return [
+      {
+        tag: 'span',
+        consuming: false,
+        getAttrs: (el: HTMLElement) => (parseFont(el) || parseSize(el) ? null : false),
+      },
+    ]
+  },
+  renderHTML({ HTMLAttributes }) {
+    return ['span', HTMLAttributes, 0]
+  },
+})
+
 const numberAttr = (name: string, fallback: number | null) => ({
   default: fallback,
   parseHTML: (el: HTMLElement) => Number(el.getAttribute(`data-${name}`)) || fallback,
@@ -65,6 +100,7 @@ export const diaryExtensions: Extensions = [
   }),
   TextAlign.configure({ types: ['heading', 'paragraph'], alignments: ['left', 'center', 'right'] }),
   DiaryHighlight,
+  WordTextStyle,
   DiaryImage,
   Placeholder.configure({ placeholder: 'Як минув день?' }),
 ]

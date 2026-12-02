@@ -1,4 +1,5 @@
 import { formatExportDate, weekdayName } from '../../shared/dates'
+import { textStyleCss } from '../../shared/textStyle'
 import type {
   DiaryFont,
   DocJson,
@@ -37,6 +38,8 @@ function wrapMark(html: string, mark: DocMark): string {
       return `<s>${html}</s>`
     case 'highlight':
       return `<mark data-color="${escapeHtml(String(mark.attrs?.color ?? 'yellow'))}">${html}</mark>`
+    case 'textStyle':
+      return `<span style="${escapeHtml(textStyleCss(mark.attrs ?? {}))}">${html}</span>`
     default:
       return html
   }
