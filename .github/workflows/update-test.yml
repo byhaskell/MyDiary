@@ -1,0 +1,68 @@
+name: Update test (Windows)
+
+# Manual check that an installed older version finds, downloads and installs the latest release.
+on:
+  workflow_dispatch:
+    inputs:
+      from_version:
+        description: Version to install first
+        default: 0.1.0
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+
+      - name: Build the older version
+        shell: pwsh
+        run: |
+          npm version ${{ inputs.from_version }} --no-git-tag-version --allow-same-version
+          npx electron-vite build
+          npx electron-builder --win nsis --publish never
+
+      - name: Install it silently
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem dist\*-setup.exe | Select-Object -First 1
+          Start-Process $installer.FullName -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter Tainopys.exe | Select-Object -First 1
+          if (-not $exe) { throw 'Tainopys.exe was not installed' }
+          "EXE=$($exe.FullName)" | Out-File $env:GITHUB_ENV -Append
+          "Installed: $($exe.VersionInfo.ProductVersion) at $($exe.FullName)"
+
+      - name: Start it and wait until it downloads the latest release
+        shell: pwsh
+        run: |
+          Start-Process $env:EXE
+          $pending = "$env:LOCALAPPDATA\tainopys-updater\pending"
+          for ($i = 0; $i -lt 60; $i++) {
+            if (Test-Path "$pending\update-info.json") { break }
+            Start-Sleep 5
+          }
+          Get-ChildItem $pending -ErrorAction SilentlyContinue | Format-Table Name, Length
+          if (-not (Test-Path "$pending\update-info.json")) { throw 'The update was not downloaded' }
+          Get-Content "$pending\update-info.json"
+
+      - name: Close it like a person would and let the update install
+        shell: pwsh
+        run: |
+          taskkill /IM Tainopys.exe | Out-Host
+          for ($i = 0; $i -lt 24; $i++) {
+            $version = (Get-Item $env:EXE -ErrorAction SilentlyContinue).VersionInfo.ProductVersion
+            if ($version -and $version -ne '${{ inputs.from_version }}' -and -not (Get-Process -Name '*Tainopys*' -ErrorAction SilentlyContinue)) { break }
+            Start-Sleep 5
+          }
+          $version = (Get-Item $env:EXE).VersionInfo.ProductVersion
+          "Installed after update: $version"
+          $latest = (Invoke-RestMethod https://api.github.com/repos/${{ github.repository }}/releases/latest).tag_name.TrimStart('v')
+          "Latest release: $latest"
+          if (-not $version.StartsWith($latest)) { throw "Expected $latest, still $version" }
