@@ -7,12 +7,18 @@ on:
       from_version:
         description: Version to install first
         default: 0.1.0
+      platform:
+        description: Where to test
+        type: choice
+        options: [both, windows, linux]
+        default: both
 
 permissions:
   contents: read
 
 jobs:
   windows:
+    if: inputs.platform != 'linux'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -66,3 +72,53 @@ jobs:
           $latest = (Invoke-RestMethod https://api.github.com/repos/${{ github.repository }}/releases/latest).tag_name.TrimStart('v')
           "Latest release: $latest"
           if (-not $version.StartsWith($latest)) { throw "Expected $latest, still $version" }
+
+  linux:
+    if: inputs.platform != 'windows'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+
+      - name: Build the older version
+        run: |
+          npm version ${{ inputs.from_version }} --no-git-tag-version --allow-same-version
+          npx electron-vite build
+          npx electron-builder --linux AppImage --publish never
+
+      - name: Install it
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libfuse2t64 xvfb
+          mkdir -p ~/Apps
+          cp dist/Tainopys.AppImage ~/Apps/
+          chmod +x ~/Apps/Tainopys.AppImage
+          echo "Installed sha512: $(sha512sum ~/Apps/Tainopys.AppImage | cut -c1-16)…"
+
+      - name: Start it and wait until it downloads the latest release
+        run: |
+          # chrome-sandbox cannot be setuid inside an AppImage, hence --no-sandbox
+          xvfb-run -a ~/Apps/Tainopys.AppImage --no-sandbox > app.log 2>&1 &
+          pending=~/.cache/tainopys-updater/pending
+          for i in $(seq 1 60); do [ -f "$pending/update-info.json" ] && break; sleep 5; done
+          ls -la "$pending" || true
+          tail -20 app.log || true
+          test -f "$pending/update-info.json"
+          cat "$pending/update-info.json"
+
+      - name: Quit it like a person would and let the update install
+        run: |
+          # SIGTERM makes Electron quit normally (before-quit, will-quit, quit), which runs the install.
+          pkill -TERM -o -x tainopys
+          for i in $(seq 1 24); do pgrep -x tainopys > /dev/null || break; sleep 5; done
+          sleep 5
+          want=$(curl -sL https://github.com/${{ github.repository }}/releases/latest/download/latest-linux.yml | sed -n 's/^sha512: //p')
+          got=$(sha512sum ~/Apps/Tainopys.AppImage | cut -d' ' -f1 | xxd -r -p | base64 -w0)
+          echo "Installed: $got"
+          echo "Latest:    $want"
+          ls -la ~/Apps
+          test "$got" = "$want"
