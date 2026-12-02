@@ -79,9 +79,9 @@
 
 | Система | Файл |
 |---|---|
-| macOS (Apple Silicon) | `Tainopys-<версія>-arm64.dmg` |
-| macOS (Intel) | `Tainopys-<версія>-x64.dmg` |
-| Windows | `Tainopys-<версія>-setup.exe` |
+| macOS (Apple Silicon) | `Tainopys-arm64.dmg` |
+| macOS (Intel) | `Tainopys-x64.dmg` |
+| Windows | `Tainopys-setup.exe` |
 | Linux | `Tainopys.AppImage` |
 
 Застосунок поки не підписаний сертифікатом розробника, тому система попередить про це під час першого запуску:

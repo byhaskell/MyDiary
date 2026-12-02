@@ -18,7 +18,8 @@ asarUnpack:
 win:
   executableName: Tainopys
 nsis:
-  artifactName: ${productName}-${version}-setup.${ext}
+  # Fixed names let the download page link to releases/latest/download/<file> without the API.
+  artifactName: ${productName}-setup.${ext}
   shortcutName: ${productName}
   uninstallDisplayName: ${productName}
   createDesktopShortcut: always
@@ -36,7 +37,7 @@ mac:
   hardenedRuntime: false
   notarize: false
 dmg:
-  artifactName: ${productName}-${version}-${arch}.${ext}
+  artifactName: ${productName}-${arch}.${ext}
 linux:
   target:
     - AppImage
