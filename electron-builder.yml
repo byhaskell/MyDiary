@@ -30,6 +30,10 @@ mac:
         - x64
   category: public.app-category.lifestyle
   entitlementsInherit: build/entitlements.mac.plist
+  # Ad-hoc signature: without a valid one, Apple Silicon calls the downloaded app "damaged".
+  identity: '-'
+  # Hardened runtime only matters for notarization and would block the separately signed native module.
+  hardenedRuntime: false
   notarize: false
 dmg:
   artifactName: ${productName}-${version}-${arch}.${ext}
