@@ -35,6 +35,10 @@ export async function processPastedHtml(html: string, deps: PasteDeps): Promise<
     img.setAttribute('data-height', String(small.height))
     img.setAttribute('data-size', PASTED_IMAGE_SIZE)
   }
+  for (const p of doc.querySelectorAll('p')) {
+    if (!p.textContent?.trim() && p.querySelector('img'))
+      p.replaceWith(...p.querySelectorAll('img'))
+  }
   return doc.body.innerHTML
 }
 
@@ -49,7 +53,14 @@ export function handlePaste(editor: Editor, event: ClipboardEvent): boolean {
       processPastedHtml(html, {
         readFiles: window.diary.readImageFiles,
         compress: (src) => compressImage(src),
-      }).then((clean) => editor.chain().focus().insertContent(clean).run()),
+      }).then((clean) =>
+        // Word wraps its HTML source with \r\n; kept as-is, every wrap becomes a line break.
+        editor
+          .chain()
+          .focus()
+          .insertContent(clean, { parseOptions: { preserveWhitespace: false } })
+          .run(),
+      ),
     )
     return true
   }

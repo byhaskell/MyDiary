@@ -59,4 +59,14 @@ describe('processPastedHtml', () => {
     expect(html).not.toContain('x-wmf')
     expect(html).toContain('data:image/png;base64,OK-small')
   })
+
+  it('unwraps paragraphs that hold only an image so no empty line appears above it', async () => {
+    const html = await processPastedHtml(
+      '<p>А</p><p class=MsoNormal><img src="data:image/png;base64,AA"><o:p></o:p></p><p>Б</p>',
+      deps(),
+    )
+    expect(html).toBe(
+      '<p>А</p><img src="data:image/png;base64,AA-small" data-width="320" data-height="240" data-size="25"><p>Б</p>',
+    )
+  })
 })

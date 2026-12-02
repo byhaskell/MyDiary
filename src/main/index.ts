@@ -1,5 +1,5 @@
 import { electronApp, optimizer } from '@electron-toolkit/utils'
-import { app, BrowserWindow, powerMonitor, shell } from 'electron'
+import { app, BrowserWindow, Menu, powerMonitor, shell } from 'electron'
 import icon from '../../resources/icon.png?asset'
 import { registerIpc } from './ipc'
 import { loadRenderer, webPreferences } from './renderer'
@@ -44,7 +44,28 @@ function createWindow(): void {
     return { action: 'deny' }
   })
 
+  mainWindow.webContents.on('context-menu', (_, params) => {
+    const menu = editMenu(params)
+    if (menu) menu.popup()
+  })
+
   loadRenderer(mainWindow)
+}
+
+function editMenu(params: Electron.ContextMenuParams): Menu | null {
+  const flags = params.editFlags
+  if (params.isEditable) {
+    return Menu.buildFromTemplate([
+      { label: 'Вирізати', role: 'cut', enabled: flags.canCut },
+      { label: 'Копіювати', role: 'copy', enabled: flags.canCopy },
+      { label: 'Вставити', role: 'paste', enabled: flags.canPaste },
+      { label: 'Вставити без форматування', role: 'pasteAndMatchStyle', enabled: flags.canPaste },
+      { type: 'separator' },
+      { label: 'Виділити все', role: 'selectAll', enabled: flags.canSelectAll },
+    ])
+  }
+  if (!params.selectionText) return null
+  return Menu.buildFromTemplate([{ label: 'Копіювати', role: 'copy' }])
 }
 
 function finishClose(): void {
