@@ -117,7 +117,7 @@
       }
       const date = new Date(release.published_at).toLocaleDateString('uk-UA', { day: 'numeric', month: 'long', year: 'numeric' })
       document.getElementById('version').firstChild.nodeValue =
-        `Версія ${release.tag_name.replace(/^v/, '')}, ${date}. Усі версії — на `
+        `Версія ${release.tag_name.replace(/^v/, '')} (${date}). Усі версії — на `
     })
     .catch(() => {})
 </script>
