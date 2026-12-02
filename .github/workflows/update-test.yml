@@ -10,15 +10,15 @@ on:
       platform:
         description: Where to test
         type: choice
-        options: [both, windows, linux]
-        default: both
+        options: [all, windows, linux, macos]
+        default: all
 
 permissions:
   contents: read
 
 jobs:
   windows:
-    if: inputs.platform != 'linux'
+    if: inputs.platform == 'all' || inputs.platform == 'windows'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -74,7 +74,7 @@ jobs:
           if (-not $version.StartsWith($latest)) { throw "Expected $latest, still $version" }
 
   linux:
-    if: inputs.platform != 'windows'
+    if: inputs.platform == 'all' || inputs.platform == 'linux'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -122,3 +122,95 @@ jobs:
           echo "Latest:    $want"
           ls -la ~/Apps
           test "$got" = "$want"
+
+  # macOS cannot install updates without an Apple Developer ID signature; the app instead shows
+  # "Доступна версія X" with a download button. This job checks exactly that.
+  macos:
+    if: inputs.platform == 'all' || inputs.platform == 'macos'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+
+      - name: Build the older version
+        run: |
+          npm version ${{ inputs.from_version }} --no-git-tag-version --allow-same-version
+          npx electron-vite build
+          npx electron-builder --mac dir --arm64 --publish never
+
+      - name: Start it, go through first run and read the update banner
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          "dist/mac-arm64/Tainopys.app/Contents/MacOS/Tainopys" --remote-debugging-port=9333 --user-data-dir="$RUNNER_TEMP/data" > app.log 2>&1 &
+          node --input-type=module <<'JS'
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+          let page
+          for (let i = 0; i < 60 && !page; i++) {
+            try {
+              const list = await (await fetch('http://127.0.0.1:9333/json/list')).json()
+              page = list.find((t) => t.type === 'page')
+            } catch {}
+            if (!page) await sleep(1000)
+          }
+          if (!page) throw new Error('app window did not start')
+          const ws = new WebSocket(page.webSocketDebuggerUrl)
+          await new Promise((r) => ws.addEventListener('open', r, { once: true }))
+          let id = 0
+          const send = (method, params = {}) =>
+            new Promise((resolve) => {
+              const n = ++id
+              const on = (m) => {
+                const msg = JSON.parse(m.data)
+                if (msg.id === n) { ws.removeEventListener('message', on); resolve(msg.result) }
+              }
+              ws.addEventListener('message', on)
+              ws.send(JSON.stringify({ id: n, method, params }))
+            })
+          const evaluate = async (expression) =>
+            (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result?.value
+          const type = async (selector, text) => {
+            await evaluate(`document.querySelector(${JSON.stringify(selector)}).focus()`)
+            await send('Input.insertText', { text })
+          }
+          const click = (text) =>
+            evaluate(`[...document.querySelectorAll('button')].find((b) => b.textContent.includes(${JSON.stringify(text)})).click()`)
+
+          for (let i = 0; i < 30 && !(await evaluate("!!document.querySelector('#name')")); i++) await sleep(500)
+          await type('#name', 'Ірина')
+          await type('#pw1', 'secret1')
+          await type('#pw2', 'secret1')
+          await evaluate("document.querySelector('.check input')?.click()")
+          await click('Почати')
+          for (let i = 0; i < 30 && !(await evaluate("!!document.querySelector('.recovery-code-value')")); i++) await sleep(500)
+          await evaluate("document.querySelector('.check input').click()")
+          await click('Продовжити')
+
+          let state
+          for (let i = 0; i < 60; i++) {
+            state = await evaluate('window.diary.getUpdateState()')
+            if (state && !['idle', 'checking'].includes(state.kind)) break
+            await sleep(1000)
+          }
+          await sleep(1000)
+          const banner = await evaluate("document.querySelector('.update-banner')?.innerText.replace(/\\s+/g, ' ').trim()")
+          const latest = (await (await fetch(`https://api.github.com/repos/${process.env.REPO}/releases/latest`)).json()).tag_name.replace(/^v/, '')
+          console.log('Running version:', await evaluate('window.diary.getStatus().then((s) => s.version)'))
+          console.log('Update state:', JSON.stringify(state))
+          console.log('Banner:', banner)
+          console.log('Latest release:', latest)
+          if (state?.kind !== 'available' || state.version !== latest) throw new Error('update was not offered')
+          if (!banner?.includes(`Доступна версія ${latest}`)) throw new Error('banner is missing')
+          ws.close()
+          JS
+
+      - name: The download button leads to the latest release
+        run: |
+          final=$(curl -sIL -o /dev/null -w '%{url_effective}' https://github.com/${{ github.repository }}/releases/latest)
+          echo "Download page: $final"
+          latest=$(curl -s https://api.github.com/repos/${{ github.repository }}/releases/latest | python3 -c "import sys,json; print(json.load(sys.stdin)['tag_name'])")
+          case "$final" in */tag/$latest) ;; *) echo "expected $latest"; exit 1 ;; esac
