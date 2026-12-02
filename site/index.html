@@ -41,7 +41,6 @@
   .dl small { color: var(--muted); }
   .dl.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   .dl.primary small { color: #d7e8de; }
-  .dl[aria-disabled="true"] { opacity: .55; pointer-events: none; }
   .meta { color: var(--muted); font-size: 14px; margin: 0 0 40px; }
   figure { margin: 0 0 56px; }
   figure img { width: 100%; height: auto; border-radius: 12px; box-shadow: 0 30px 60px -24px rgb(30 42 48 / .35), 0 0 0 1px rgb(30 42 48 / .08); }
@@ -61,12 +60,12 @@
   </header>
 
   <div class="downloads" id="downloads">
-    <a class="dl" data-os="mac-arm64" href="https://github.com/byhaskell/Tainopys/releases/latest"><strong>macOS</strong><small>Apple Silicon (M1–M4)</small></a>
-    <a class="dl" data-os="mac-x64" href="https://github.com/byhaskell/Tainopys/releases/latest"><strong>macOS</strong><small>Intel</small></a>
-    <a class="dl" data-os="win" href="https://github.com/byhaskell/Tainopys/releases/latest"><strong>Windows</strong><small>10 і 11</small></a>
-    <a class="dl" data-os="linux" href="https://github.com/byhaskell/Tainopys/releases/latest"><strong>Linux</strong><small>AppImage</small></a>
+    <a class="dl" data-os="mac-arm64" href="https://github.com/byhaskell/Tainopys/releases/latest/download/Tainopys-arm64.dmg"><strong>macOS</strong><small>Apple Silicon (M1–M4)</small></a>
+    <a class="dl" data-os="mac-x64" href="https://github.com/byhaskell/Tainopys/releases/latest/download/Tainopys-x64.dmg"><strong>macOS</strong><small>Intel</small></a>
+    <a class="dl" data-os="win" href="https://github.com/byhaskell/Tainopys/releases/latest/download/Tainopys-setup.exe"><strong>Windows</strong><small>10 і 11</small></a>
+    <a class="dl" data-os="linux" href="https://github.com/byhaskell/Tainopys/releases/latest/download/Tainopys.AppImage"><strong>Linux</strong><small>AppImage</small></a>
   </div>
-  <p class="meta" id="version">Усі версії — на <a href="https://github.com/byhaskell/Tainopys/releases">сторінці релізів</a>.</p>
+  <p class="meta" id="version">Остання версія. Усі версії — на <a href="https://github.com/byhaskell/Tainopys/releases">сторінці релізів</a>.</p>
 
   <figure>
     <img src="screenshot.png" width="1800" height="1110" alt="Вікно Тайнопису: календар місяця ліворуч і запис дня з фото праворуч">
@@ -95,7 +94,9 @@
   <footer>Тайнопис перевіряє оновлення на GitHub і більше нікуди не звертається. Забули пароль — поверне доступ код відновлення, який Тайнопис покаже під час першого запуску.</footer>
 </main>
 <script>
-  // Fills the buttons with direct links to the latest release; without it they lead to the releases page.
+  // The buttons already point at releases/latest/download/<file>, which needs no API and has no
+  // rate limit. The API only adds the version number (and exact links for releases made before
+  // the file names lost their version).
   const pick = {
     'mac-arm64': (n) => n.endsWith('arm64.dmg'),
     'mac-x64': (n) => n.endsWith('x64.dmg'),
@@ -113,7 +114,6 @@
       for (const link of document.querySelectorAll('[data-os]')) {
         const asset = release.assets.find((a) => pick[link.dataset.os](a.name))
         if (asset) link.href = asset.browser_download_url
-        else link.setAttribute('aria-disabled', 'true')
       }
       const date = new Date(release.published_at).toLocaleDateString('uk-UA', { day: 'numeric', month: 'long', year: 'numeric' })
       document.getElementById('version').firstChild.nodeValue =
