@@ -46,6 +46,10 @@ export type ExportResult = 'saved' | 'cancelled' | 'empty'
 
 export type UnlockResult = 'ok' | 'wrong' | 'unopenable'
 
+export type ShareFormat = 'pdf' | 'docx' | 'png'
+
+export type ShareResult = 'saved' | 'cancelled' | 'empty' | 'too-long'
+
 export type ImportFile = { name: string; modifiedYear: number; html: string | null }
 
 export type UpdateState =
@@ -98,6 +102,7 @@ export interface DiaryApi {
   saveEntry(date: string, doc: DocJson | null): Promise<void>
   countEntries(selection: ExportSelection): Promise<number>
   exportEntries(req: ExportRequest): Promise<ExportResult>
+  shareEntry(date: string, format: ShareFormat): Promise<ShareResult>
   readImageFiles(fileUrls: string[]): Promise<(string | null)[]>
   pickDocxFiles(): Promise<string[] | null>
   readDocxFile(path: string): Promise<ImportFile>

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createAutosaver } from '../../../shared/autosave'
 import { formatDayTitle, monthKey, toDateKey } from '../../../shared/dates'
 import { isEmptyDoc } from '../../../shared/doc'
-import type { DocJson, Profile, Settings } from '../../../shared/types'
+import type { DocJson, Profile, Settings, ShareFormat } from '../../../shared/types'
 import { Avatar } from '../components/Avatar'
 import { Calendar } from '../components/Calendar'
 import { ExportDialog } from '../components/ExportDialog'
@@ -11,6 +11,7 @@ import { HistoryDialog } from '../components/HistoryDialog'
 import { ImageSizeBar } from '../components/ImageSizeBar'
 import { DownloadIcon, GearIcon, LockIcon } from '../components/icons'
 import { SettingsDialog } from '../components/SettingsDialog'
+import { ShareDialog } from '../components/ShareDialog'
 import { Toolbar } from '../components/Toolbar'
 import { UpdateBanner } from '../components/UpdateBanner'
 import { diaryExtensions } from '../editor/extensions'
@@ -33,7 +34,7 @@ export function Diary({ onLocked }: Props): React.JSX.Element | null {
   const [month, setMonth] = useState(monthKey(today))
   const [entryDates, setEntryDates] = useState<string[]>([])
   const [saving, setSaving] = useState(false)
-  const [dialog, setDialog] = useState<'settings' | 'export' | 'history' | null>(null)
+  const [dialog, setDialog] = useState<'settings' | 'export' | 'history' | 'share' | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [importing, setImporting] = useState(false)
   const loadedDate = useRef<string | null>(null)
@@ -183,6 +184,16 @@ export function Diary({ onLocked }: Props): React.JSX.Element | null {
     window.diary.takeNotice().then(setNotice)
   }, [])
 
+  const shareDay = useCallback(
+    async (format: ShareFormat) => {
+      // The file must contain what is on screen, including the last keystrokes.
+      await editorInserts.idle()
+      await autosaver.flush()
+      return window.diary.shareEntry(selected, format)
+    },
+    [autosaver, selected],
+  )
+
   const restartForUpdate = useCallback(async () => {
     await lock()
     await window.diary.installUpdate()
@@ -248,6 +259,11 @@ export function Diary({ onLocked }: Props): React.JSX.Element | null {
               <span className="date-num">{title.day}</span>
               <span className="date-rest">{title.rest}</span>
               <span className="date-actions">
+                {entryDates.includes(selected) && (
+                  <button type="button" className="today-link" onClick={() => setDialog('share')}>
+                    Поділитись
+                  </button>
+                )}
                 <button type="button" className="today-link" onClick={() => setDialog('history')}>
                   Історія
                 </button>
@@ -266,6 +282,9 @@ export function Diary({ onLocked }: Props): React.JSX.Element | null {
         </div>
       </div>
 
+      {dialog === 'share' && (
+        <ShareDialog date={selected} onShare={shareDay} onClose={() => setDialog(null)} />
+      )}
       {dialog === 'history' && (
         <HistoryDialog date={selected} onRestore={restoreVersion} onClose={() => setDialog(null)} />
       )}

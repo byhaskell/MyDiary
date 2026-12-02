@@ -12,14 +12,16 @@ import type {
   ImportFile,
   Profile,
   Settings,
+  ShareFormat,
+  ShareResult,
   UnlockResult,
 } from '../shared/types'
 import { createBackup, isKnownBackup, lastBackupTime, listBackups, restoreBackup } from './backups'
 import * as db from './db'
 import { docxToHtml } from './docxImport'
 import { buildDocx } from './export/docx'
-import { buildExportHtml } from './export/html'
-import { registerPrintIpc, renderPdf } from './export/pdf'
+import { buildExportHtml, shareFileName } from './export/html'
+import { registerPrintIpc, renderPdf, renderPng, TooLongForImage } from './export/pdf'
 import { selectEntries, selectionBounds } from './export/select'
 import { linuxScreenLockWatched } from './screenLock'
 import { getDb, getKey, lock, setSession } from './session'
@@ -126,6 +128,45 @@ async function readDocxFile(path: string): Promise<ImportFile> {
 }
 
 const DAY_MS = 24 * 60 * 60_000
+
+const SHARE_FILTERS: Record<ShareFormat, string> = { pdf: 'PDF', docx: 'Word', png: 'Картинка' }
+
+async function shareEntry(date: string, format: ShareFormat): Promise<ShareResult> {
+  const content = db.getEntry(getDb(), date)
+  if (!content) return 'empty'
+  const { name } = db.getProfile(getDb())
+  const { diaryFont } = db.getSettings(getDb())
+  const options = {
+    defaultPath: join(app.getPath('documents'), shareFileName(date, format)),
+    filters: [{ name: SHARE_FILTERS[format], extensions: [format] }],
+  }
+  const parent = BrowserWindow.getFocusedWindow()
+  const { canceled, filePath } = parent
+    ? await dialog.showSaveDialog(parent, options)
+    : await dialog.showSaveDialog(options)
+  if (canceled || !filePath) return 'cancelled'
+
+  const input = {
+    name,
+    entries: [{ date, content }],
+    columns: 1 as const,
+    font: diaryFont,
+    cover: false,
+  }
+  try {
+    const data =
+      format === 'docx'
+        ? await buildDocx(input)
+        : format === 'png'
+          ? await renderPng(buildExportHtml(input))
+          : await renderPdf(buildExportHtml(input))
+    await writeFile(filePath, data)
+  } catch (e) {
+    if (e instanceof TooLongForImage) return 'too-long'
+    throw e
+  }
+  return 'saved'
+}
 
 const handle = (method: string, fn: (...args: never[]) => unknown): void => {
   ipcMain.handle(`diary:${method}`, (_e, ...args) => fn(...(args as never[])))
@@ -302,6 +343,7 @@ export function registerIpc(): void {
 
   handle('countEntries', (sel: ExportSelection) => entriesFor(sel).length)
   handle('exportEntries', exportEntries)
+  handle('shareEntry', shareEntry)
   registerPrintIpc()
 
   handle('pickDocxFiles', pickDocxFiles)

@@ -79,3 +79,18 @@
 .export .export-day .diary-text img {
   break-inside: avoid;
 }
+
+/* A single shared day: no page breaks; on screen (the PNG) it gets its own margins. */
+.export.share .export-day {
+  break-before: auto;
+}
+
+@media screen {
+  .export.share {
+    padding: 48px 56px 56px;
+  }
+
+  .export.share .day-date {
+    margin-bottom: 20px;
+  }
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DocJson, EntryRow } from '../../shared/types'
-import { buildExportHtml, docToHtml, pluralEntries } from './html'
+import { buildExportHtml, docToHtml, pluralEntries, shareFileName } from './html'
 
 const para = (text: string, marks?: { type: string; attrs?: Record<string, unknown> }[]) => ({
   type: 'paragraph',
@@ -93,5 +93,46 @@ describe('buildExportHtml', () => {
 
   it('applies the diary font', () => {
     expect(html).toContain('class="export font-script"')
+  })
+})
+
+describe('sharing a single day', () => {
+  const day: EntryRow = {
+    date: '2026-12-01',
+    content: { type: 'doc', content: [para('сьогодні')] },
+  }
+
+  it('has no cover page', () => {
+    const html = buildExportHtml({
+      name: 'Ірина',
+      entries: [day],
+      columns: 1,
+      font: 'book',
+      cover: false,
+    })
+    expect(html).not.toContain('class="cover"')
+    expect(html).toContain('01.12.2026')
+    expect(html).toContain('сьогодні')
+  })
+
+  it('is marked for the single-page share layout', () => {
+    const html = buildExportHtml({
+      name: 'Ірина',
+      entries: [day],
+      columns: 1,
+      font: 'book',
+      cover: false,
+    })
+    expect(html).toContain('class="export share font-book"')
+  })
+})
+
+describe('shareFileName', () => {
+  it.each([
+    ['pdf', 'Тайнопис 01.12.2026.pdf'],
+    ['docx', 'Тайнопис 01.12.2026.docx'],
+    ['png', 'Тайнопис 01.12.2026.png'],
+  ] as const)('%s', (format, name) => {
+    expect(shareFileName('2026-12-01', format)).toBe(name)
   })
 })

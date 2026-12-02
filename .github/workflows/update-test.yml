@@ -1,4 +1,4 @@
-name: Update test (Windows)
+name: Update test (All platforms)
 
 # Manual check that an installed older version finds, downloads and installs the latest release.
 on:

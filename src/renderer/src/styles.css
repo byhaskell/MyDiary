@@ -1065,3 +1065,7 @@ button:disabled {
   display: flex;
   gap: 16px;
 }
+
+.share-formats {
+  grid-template-columns: repeat(3, 1fr);
+}

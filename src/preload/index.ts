@@ -34,6 +34,7 @@ const api: DiaryApi = {
   saveEntry: call('saveEntry'),
   countEntries: call('countEntries'),
   exportEntries: call('exportEntries'),
+  shareEntry: call('shareEntry'),
   readImageFiles: call('readImageFiles'),
   pickDocxFiles: call('pickDocxFiles'),
   readDocxFile: call('readDocxFile'),

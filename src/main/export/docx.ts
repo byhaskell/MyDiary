@@ -225,7 +225,7 @@ export async function buildDocx(input: ExportInput): Promise<Buffer> {
         },
       ],
     },
-    sections: [coverSection(input), ...daySections],
+    sections: input.cover === false ? daySections : [coverSection(input), ...daySections],
   })
   return Packer.toBuffer(doc)
 }

@@ -6,6 +6,7 @@ import type {
   DocNode,
   EntryRow,
   ExportColumns,
+  ShareFormat,
 } from '../../shared/types'
 
 export type ExportInput = {
@@ -13,6 +14,12 @@ export type ExportInput = {
   entries: EntryRow[]
   columns: ExportColumns
   font: DiaryFont
+  // A shared single day has no cover page.
+  cover?: boolean
+}
+
+export function shareFileName(date: string, format: ShareFormat): string {
+  return `Тайнопис ${formatExportDate(date)}.${format}`
 }
 
 const escapeHtml = (s: string): string =>
@@ -80,7 +87,13 @@ export function pluralEntries(n: number): string {
   return `${n} записів`
 }
 
-export function buildExportHtml({ name, entries, columns, font }: ExportInput): string {
+export function buildExportHtml({
+  name,
+  entries,
+  columns,
+  font,
+  cover: withCover = true,
+}: ExportInput): string {
   const first = formatExportDate(entries[0].date)
   const last = formatExportDate(entries[entries.length - 1].date)
   const cover = `<section class="cover">
@@ -98,5 +111,6 @@ export function buildExportHtml({ name, entries, columns, font }: ExportInput): 
 </section>`,
     )
     .join('\n')
+  if (!withCover) return `<div class="export share font-${font}">${days}</div>`
   return `<div class="export font-${font}">${cover}\n${days}</div>`
 }

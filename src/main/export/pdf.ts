@@ -31,16 +31,46 @@ function waitForPrintPage(win: BrowserWindow): Promise<void> {
   })
 }
 
-export async function renderPdf(html: string): Promise<Buffer> {
-  const win = new BrowserWindow({ show: false, webPreferences })
+async function withPrintPage<T>(
+  html: string,
+  width: number,
+  use: (win: BrowserWindow) => Promise<T>,
+): Promise<T> {
+  const win = new BrowserWindow({ show: false, width, height: 800, webPreferences })
   job = html
   try {
     const ready = waitForPrintPage(win)
     await loadRenderer(win, 'print')
     await ready
-    return await win.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true })
+    return await use(win)
   } finally {
     job = null
     win.destroy()
   }
+}
+
+export function renderPdf(html: string): Promise<Buffer> {
+  return withPrintPage(html, 900, (win) =>
+    win.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true }),
+  )
+}
+
+const IMAGE_WIDTH = 900
+// GPU textures stop at 16384 px; longer days are better shared as PDF.
+const MAX_IMAGE_HEIGHT = 16000
+
+export class TooLongForImage extends Error {}
+
+export function renderPng(html: string): Promise<Buffer> {
+  return withPrintPage(html, IMAGE_WIDTH, async (win) => {
+    const height = Math.ceil(
+      await win.webContents.executeJavaScript(
+        "document.querySelector('.export').getBoundingClientRect().height",
+      ),
+    )
+    if (height > MAX_IMAGE_HEIGHT) throw new TooLongForImage()
+    win.setContentSize(IMAGE_WIDTH, height)
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    return (await win.webContents.capturePage()).toPNG()
+  })
 }

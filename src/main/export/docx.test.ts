@@ -95,3 +95,23 @@ describe('buildDocx', () => {
     expect(document).not.toMatch(/<w:cols[^>]*w:num="3"/)
   })
 })
+
+describe('buildDocx for one shared day', () => {
+  it('has a single section and no cover', async () => {
+    const files = unzipSync(
+      new Uint8Array(
+        await buildDocx({
+          name: 'Ірина',
+          entries: entries.slice(0, 1),
+          columns: 1,
+          font: 'book',
+          cover: false,
+        }),
+      ),
+    )
+    const document = strFromU8(files['word/document.xml'])
+    expect(document.match(/<w:sectPr/g)).toHaveLength(1)
+    expect(document).not.toContain('Ірина')
+    expect(document).toContain('30.11.2026')
+  })
+})
