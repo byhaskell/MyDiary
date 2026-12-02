@@ -8,16 +8,7 @@ permissions:
   contents: write
 
 jobs:
-  # One draft up front; parallel electron-builder jobs would otherwise each create their own.
-  create-release:
-    runs-on: ubuntu-latest
-    steps:
-      - run: gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" --generate-notes --repo "$GITHUB_REPOSITORY"
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
   build:
-    needs: create-release
     strategy:
       fail-fast: false
       matrix:
@@ -32,15 +23,31 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npx electron-vite build
-      # Uploads installers and latest*.yml (read by the in-app updater) into the draft for this tag.
-      - run: npx electron-builder --publish always
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Parallel uploads from electron-builder created a separate draft release each (the
+      # release list API lags), so jobs only build here and one job publishes everything.
+      - run: npx electron-builder --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.os }}
+          # latest*.yml is what the in-app updater reads.
+          path: |
+            dist/*.dmg
+            dist/*.exe
+            dist/*.AppImage
+            dist/*.blockmap
+            dist/latest*.yml
+          if-no-files-found: error
 
-  publish:
+  release:
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - run: gh release edit "$GITHUB_REF_NAME" --draft=false --repo "$GITHUB_REPOSITORY"
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - run: ls -l dist
+      # gh uploads into a draft and publishes it only after every file is in.
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes --repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
